@@ -73,6 +73,10 @@
       var live = cleanName(input.value);
       if (live) return live;
     }
+    if (window.L7inVisitor && typeof window.L7inVisitor.getName === "function") {
+      var fromVisitor = cleanName(window.L7inVisitor.getName());
+      if (fromVisitor) return fromVisitor;
+    }
     try {
       var saved = cleanName(localStorage.getItem(CHAT_NAME_KEY) || "");
       if (saved) return saved;
@@ -89,10 +93,31 @@
     return created;
   }
 
+  function iAmBot() {
+    if (window.L7inVisitor && typeof window.L7inVisitor.isBot === "function") {
+      return !!window.L7inVisitor.isBot();
+    }
+    return /^Grok Bot(?:-|$)/i.test(myName());
+  }
+
+  function personIsBot(person) {
+    if (person && person.sid === selfId) return iAmBot();
+    if (person && person.bot) return true;
+    var name = person && person.name;
+    if (window.L7inVisitor && typeof window.L7inVisitor.isBotName === "function") {
+      return window.L7inVisitor.isBotName(name);
+    }
+    return /^Grok Bot(?:-|$)/i.test(String(name || "").trim());
+  }
+
   function rememberName(name) {
-    try {
-      localStorage.setItem(CHAT_NAME_KEY, name);
-    } catch (e) {}
+    if (window.L7inVisitor && typeof window.L7inVisitor.saveName === "function") {
+      name = window.L7inVisitor.saveName(name) || name;
+    } else {
+      try {
+        localStorage.setItem(CHAT_NAME_KEY, name);
+      } catch (e) {}
+    }
     var input = $("page-chat-name");
     if (input && input.value !== name) input.value = name;
   }
@@ -170,6 +195,7 @@
         stillAt: selfImage ? Date.now() : 0,
         tab: currentTab(),
         online: true,
+        bot: iAmBot(),
         description: ownDesc,
       };
     } else {
@@ -180,6 +206,7 @@
         stillAt: self.stillAt || (selfImage ? Date.now() : 0),
         tab: currentTab(),
         online: true,
+        bot: iAmBot(),
         description: ownDesc,
       };
     }
@@ -207,6 +234,7 @@
         p.tab || "",
         personOnline(p) ? "1" : "0",
         hasStill(p) ? "1" : "0",
+        personIsBot(p) ? "b" : "",
         descMark(p.description),
       ].join("\t");
     }
@@ -315,8 +343,16 @@
     if (self) row.setAttribute("data-self", "1");
 
     var id = el("div", "server-person-id");
-    var nameBtn = el("button", "server-person-name", person.name || "guest");
+    var nameBtn = el("button", "server-person-name");
     nameBtn.type = "button";
+    nameBtn.appendChild(el("span", "server-person-name-text", person.name || "guest"));
+    if (personIsBot(person)) {
+      nameBtn.classList.add("is-bot");
+      nameBtn.setAttribute("data-bot", "1");
+      if (window.L7inVisitor && typeof window.L7inVisitor.botBadge === "function") {
+        nameBtn.appendChild(window.L7inVisitor.botBadge());
+      }
+    }
     if (self) {
       nameBtn.title = "Right-click to rename";
       nameBtn.setAttribute("aria-label", (person.name || "You") + ", right-click to rename");
@@ -588,6 +624,7 @@
     if (!selfId) return;
     if (document.hidden && !(extra && (extra.leave || extra.drop))) return;
     var body = { sid: selfId, name: myName(), tab: currentTab() };
+    if (iAmBot()) body.bot = true;
     if (extra && extra.image) body.image = extra.image;
     if (extra && Object.prototype.hasOwnProperty.call(extra, "description")) {
       body.description = String(extra.description || "");
@@ -726,6 +763,7 @@
   function sendDm(to, text) {
     text = String(text || "").slice(0, 200);
     var body = { sid: selfId, name: myName(), tab: currentTab(), to: String(to || ""), text: text };
+    if (iAmBot()) body.bot = true;
     return fetch("/api/server-people", {
       method: "POST",
       cache: "no-store",

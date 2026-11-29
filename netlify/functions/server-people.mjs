@@ -1,5 +1,6 @@
 import { getStore } from "@netlify/blobs";
 import { jsonResponse, corsPreflight } from "./_lib.mjs";
+import { isBotName, resolveVisitorName } from "./_visitor-name.mjs";
 
 // Everyone who has opened the console, including people who have since left.
 // A fresh heartbeat is online. Closing the site, or going quiet, moves them
@@ -29,19 +30,8 @@ function stillKey(sid) {
   return "still-" + sid;
 }
 
-function guestName(sid) {
-  const tail = String(sid || "").replace(/[^A-Za-z0-9]/g, "").slice(-4);
-  return "guest-" + (tail || "0000");
-}
-
-function cleanName(raw, sid) {
-  const name = String(raw || "")
-    .replace(/[\u0000-\u001f\u007f]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, MAX_NAME)
-    .trim();
-  return name || guestName(sid);
+function cleanName(raw, sid, request, body) {
+  return resolveVisitorName(raw, sid, request, body).name;
 }
 
 function cleanTab(raw) {
@@ -149,6 +139,7 @@ function toPeople(roster) {
         stillAt: info.stillAt || 0,
         tab: info.tab || "gallery",
         online: !info.offline,
+        bot: info.bot === true || isBotName(info.name),
       };
       const description = cleanDesc(info.description);
       if (description) row.description = description;
@@ -188,6 +179,7 @@ async function prune(roster, store) {
       tab: cleanTab(info.tab || "gallery"),
       offline,
       mailAt: parseInt(info.mailAt, 10) || 0,
+      bot: info.bot === true || isBotName(info.name),
     };
     const description = cleanDesc(info.description);
     if (description) row.description = description;
@@ -344,14 +336,16 @@ export default async function handler(request) {
 
   const prev = roster[sid] || {};
   const now = Date.now();
+  const resolved = resolveVisitorName(body.name, sid, request, body);
   const nextInfo = {
-    name: cleanName(body.name, sid),
+    name: resolved.name,
     seen: now,
     stillAt: parseInt(prev.stillAt, 10) || 0,
     type: String(prev.type || ""),
     tab: cleanTab(body.tab || prev.tab || "gallery"),
     offline: false,
     mailAt: wantsMail ? now : parseInt(prev.mailAt, 10) || 0,
+    bot: resolved.bot,
   };
   let description = cleanDesc(prev.description);
   const describes = Object.prototype.hasOwnProperty.call(body, "description");

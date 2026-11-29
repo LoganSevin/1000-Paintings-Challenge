@@ -1,5 +1,6 @@
 import { getStore } from "@netlify/blobs";
 import { jsonResponse, corsPreflight } from "./_lib.mjs";
+import { resolveVisitorName } from "./_visitor-name.mjs";
 
 const ROOM_RE = /^[a-z0-9-]{1,40}$/;
 const MAX_MESSAGES = 200;
@@ -59,7 +60,9 @@ function sanitizeMessage(entry) {
   const text = stripTags(entry.text).slice(0, MAX_TEXT);
   const ts = parseInt(entry.ts, 10) || 0;
   if (!id || !text || !ts) return null;
-  return { id, name, text, ts };
+  const out = { id, name, text, ts };
+  if (entry.bot === true || /^Grok Bot(?:-|$)/i.test(name)) out.bot = true;
+  return out;
 }
 
 async function loadMessages(store, room) {
@@ -101,7 +104,8 @@ export default async function handler(request) {
   const room = normalizeRoom(body.room || "gallery");
   if (!ROOM_RE.test(room)) return noStore({ ok: false, error: "Invalid room" }, 400);
 
-  const name = stripTags(body.name).slice(0, MAX_NAME) || "guest";
+  const resolved = resolveVisitorName(body.name, "chat0000", request, body);
+  const name = resolved.bot ? resolved.name : (stripTags(body.name).slice(0, MAX_NAME) || "guest");
   const text = stripTags(body.text).slice(0, MAX_TEXT);
   if (!text) return noStore({ ok: false, error: "Message required" }, 400);
   if (text.length > MAX_TEXT) return noStore({ ok: false, error: "Too long" }, 400);
@@ -126,6 +130,7 @@ export default async function handler(request) {
     text,
     ts: now,
   };
+  if (resolved.bot) entry.bot = true;
 
   let messages = await loadMessages(store, room);
   messages.push(entry);

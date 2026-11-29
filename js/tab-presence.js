@@ -5,6 +5,7 @@
   var HEARTBEAT_MS = 10000;
   var TAB_RE = /^[a-z0-9-]{1,40}$/;
   var counts = {};
+  var namesByTab = {};
   var currentTab = "gallery";
   var timer = null;
   var HEAD_SVG =
@@ -70,23 +71,61 @@
     return wrap;
   }
 
+  function selfPresence() {
+    var name = "";
+    var bot = false;
+    if (window.L7inVisitor && typeof window.L7inVisitor.getName === "function") {
+      name = String(window.L7inVisitor.getName() || "").trim();
+      bot = !!(window.L7inVisitor.isBot && window.L7inVisitor.isBot());
+    }
+    return { name: name, bot: bot };
+  }
+
+  function peopleFor(tab) {
+    var list = (namesByTab && namesByTab[tab]) || [];
+    var out = [];
+    var seen = {};
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      var name = item && typeof item === "object" ? String(item.name || "").trim() : String(item || "").trim();
+      if (!name || seen[name]) continue;
+      seen[name] = true;
+      out.push({ name: name, bot: !!(item && item.bot) });
+    }
+    if (tab === currentTab) {
+      var self = selfPresence();
+      if (self.name && !seen[self.name]) out.unshift(self);
+    }
+    return out;
+  }
+
   function paintTab(name, n) {
     n = parseInt(n, 10) || 0;
+    var people = peopleFor(name);
+    if (n < people.length) n = people.length;
     document.querySelectorAll('[data-tab="' + cssEscape(name) + '"]').forEach(function (btn) {
       if (!btn.closest(".site-tabs, .kids-tabs, .site-tabs-more")) return;
       var wrap = ensureHead(btn);
       var countEl = wrap.querySelector(".tab-presence-count");
       var occupied = n > 0;
+      var hasBot = people.some(function (p) { return p.bot; });
       wrap.classList.toggle("is-occupied", occupied);
+      wrap.classList.toggle("has-bot", occupied && hasBot);
       if (countEl) countEl.textContent = occupied ? String(n) : "";
-      var label = occupied ? n + " here now" : "empty";
-      var prev = (btn.title || "").replace(/\s*·\s*\d+ here now|\s*·\s*empty/g, "");
+      var who = people.map(function (p) { return p.name; }).filter(Boolean).join(", ");
+      var label = occupied ? (who ? who + " · " + n + " here now" : n + " here now") : "empty";
+      var prev = (btn.title || "")
+        .replace(/\s*·\s*.*\bhere now\s*$/g, "")
+        .replace(/\s*·\s*empty\s*$/g, "")
+        .trim();
       btn.title = (prev ? prev + " · " : "") + label;
+      wrap.setAttribute("data-names", who || "");
     });
   }
 
-  function paintAll(next) {
+  function paintAll(next, nextNames) {
     counts = next && typeof next === "object" ? next : {};
+    if (nextNames && typeof nextNames === "object") namesByTab = nextNames;
     var seen = {};
     tabButtons().forEach(function (btn) {
       var name = btn.getAttribute("data-tab");
@@ -100,7 +139,7 @@
   }
 
   function applyPayload(data) {
-    if (data && data.ok && data.counts) paintAll(data.counts);
+    if (data && data.ok && data.counts) paintAll(data.counts, data.names);
     // presence.mjs also returns tab-open totals; gallery-welcome.js paints the
     // eye counts from this instead of running its own poll loop.
     if (data && data.ok && data.opens && typeof data.opens === "object") {
@@ -121,11 +160,15 @@
     optimistic[tab] = Math.max(1, parseInt(optimistic[tab], 10) || 0);
     paintAll(optimistic);
 
+    var payload = { sid: sessionId(), tab: tab };
+    var self = selfPresence();
+    if (self.name) payload.name = self.name;
+    if (self.bot) payload.bot = true;
     fetch("/api/presence", {
       method: "POST",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sid: sessionId(), tab: tab }),
+      body: JSON.stringify(payload),
       keepalive: true,
     })
       .then(function (r) {
@@ -199,6 +242,11 @@
       }
       heartbeat(currentTab, true);
       schedule();
+    });
+
+    window.addEventListener("page-chat-name", function () {
+      paintAll(counts, namesByTab);
+      heartbeat(currentTab, true);
     });
 
     window.addEventListener("pagehide", leave);

@@ -108,3 +108,17 @@
     min-height: 1.35rem;
   }
 }
+
+
+.tab-presence.has-bot {
+  position: relative;
+}
+
+.tab-presence.has-bot::after {
+  content: "\1F916";
+  display: block;
+  font-size: 0.48rem;
+  line-height: 1;
+  margin-top: -0.12rem;
+  pointer-events: none;
+}

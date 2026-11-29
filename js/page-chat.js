@@ -51,6 +51,9 @@
   }
 
   function loadName() {
+    if (window.L7inVisitor && typeof window.L7inVisitor.getName === "function") {
+      return window.L7inVisitor.getName();
+    }
     try {
       var n = localStorage.getItem(NAME_KEY);
       if (n && String(n).trim()) return String(n).trim().slice(0, 32);
@@ -63,9 +66,21 @@
   }
 
   function saveName(n) {
+    if (window.L7inVisitor && typeof window.L7inVisitor.saveName === "function") {
+      return window.L7inVisitor.saveName(n);
+    }
     try {
       localStorage.setItem(NAME_KEY, String(n || "").trim().slice(0, 32));
     } catch (e) {}
+    return String(n || "").trim().slice(0, 32);
+  }
+
+  function nameIsBot(name, flag) {
+    if (flag) return true;
+    if (window.L7inVisitor && typeof window.L7inVisitor.isBotName === "function") {
+      return window.L7inVisitor.isBotName(name);
+    }
+    return /^Grok Bot(?:-|$)/i.test(String(name || "").trim());
   }
 
   function isCollapsed() {
@@ -179,6 +194,13 @@
     var name = document.createElement("span");
     name.className = "page-chat-name";
     name.textContent = m.name || "guest";
+    if (nameIsBot(m.name, m.bot)) {
+      name.classList.add("is-bot");
+      name.setAttribute("data-bot", "1");
+      if (window.L7inVisitor && typeof window.L7inVisitor.botBadge === "function") {
+        name.appendChild(window.L7inVisitor.botBadge());
+      }
+    }
 
     var time = document.createElement("span");
     time.className = "page-chat-time";
@@ -225,6 +247,7 @@
         name: String(raw.name || "guest").slice(0, 32),
         text: String(raw.text || "").slice(0, MAX_TEXT),
         ts: parseInt(raw.ts, 10) || 0,
+        bot: !!raw.bot || nameIsBot(raw.name, false),
       };
       if (!entry.text || !entry.ts) return;
       if (!byId[entry.id]) {
@@ -324,15 +347,17 @@
       setStatus("Type a message first.");
       return;
     }
-    saveName(name);
+    name = saveName(name) || name;
     if (nameInput) nameInput.value = name;
     posting = true;
     if (sendBtn) sendBtn.disabled = true;
     setStatus("Sending…");
+    var payload = { room: room, name: name, text: text };
+    if (window.L7inVisitor && window.L7inVisitor.isBot && window.L7inVisitor.isBot()) payload.bot = true;
     fetch("/api/page-chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ room: room, name: name, text: text }),
+      body: JSON.stringify(payload),
     })
       .then(function (res) {
         return res.json().then(function (data) {

@@ -1,5 +1,6 @@
 import { getStore } from "@netlify/blobs";
 import { jsonResponse, corsPreflight } from "./_lib.mjs";
+import { resolveVisitorName } from "./_visitor-name.mjs";
 
 const TAB_RE = /^[a-z0-9-]{1,40}$/;
 const SID_RE = /^[A-Za-z0-9._-]{8,80}$/;
@@ -40,7 +41,11 @@ function prune(map, now) {
     const tab = normalizeTab(info.tab);
     if (!ts || now - ts > TTL_MS) continue;
     if (!TAB_RE.test(tab)) continue;
-    out[sid] = { tab, ts };
+    const entry = { tab, ts };
+    const name = String(info.name || "").trim().slice(0, 32);
+    if (name) entry.name = name;
+    if (info.bot) entry.bot = true;
+    out[sid] = entry;
     if (Object.keys(out).length >= MAX_SIDS) break;
   }
   return out;
@@ -54,6 +59,19 @@ function countsOf(map) {
     counts[tab] = (counts[tab] || 0) + 1;
   }
   return counts;
+}
+
+function namesOf(map) {
+  const names = {};
+  for (const info of Object.values(map || {})) {
+    const tab = info && info.tab;
+    if (!TAB_RE.test(tab)) continue;
+    if (!names[tab]) names[tab] = [];
+    const entry = { name: String(info.name || "").trim().slice(0, 32) || "guest" };
+    if (info.bot) entry.bot = true;
+    names[tab].push(entry);
+  }
+  return names;
 }
 
 async function loadMap(store) {
@@ -126,7 +144,7 @@ export default async function handler(request) {
   if (request.method === "GET") {
     const [raw, opens] = await Promise.all([loadMap(store), loadOpens()]);
     const map = prune(raw, now);
-    return noStore(withOpens({ ok: true, counts: countsOf(map) }, opens));
+    return noStore(withOpens({ ok: true, counts: countsOf(map), names: namesOf(map) }, opens));
   }
 
   if (request.method !== "POST") {
@@ -150,7 +168,10 @@ export default async function handler(request) {
     if (!TAB_RE.test(tab)) {
       return noStore({ ok: false, error: "Invalid tab" }, 400);
     }
-    map[sid] = { tab, ts: now };
+    const resolved = resolveVisitorName(body.name, sid, request, body);
+    const entry = { tab, ts: now, name: resolved.name };
+    if (resolved.bot) entry.bot = true;
+    map[sid] = entry;
   }
 
   map = prune(map, now);
@@ -160,5 +181,5 @@ export default async function handler(request) {
     return noStore({ ok: false, error: "Store failed" }, 500);
   }
 
-  return noStore(withOpens({ ok: true, counts: countsOf(map) }, await opensPromise));
+  return noStore(withOpens({ ok: true, counts: countsOf(map), names: namesOf(map) }, await opensPromise));
 }

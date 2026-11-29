@@ -330,3 +330,20 @@ body.ann-drawing .page-chat {
     font-size: 16px; /* no iOS zoom on focus */
   }
 }
+
+
+.page-chat-name.is-bot {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.visitor-bot-badge {
+  display: inline-block;
+  flex: 0 0 auto;
+  margin: 0 0 0 0.12rem;
+  font-size: 0.75em;
+  line-height: 1;
+  vertical-align: middle;
+  filter: grayscale(0.15) saturate(0.85);
+}
