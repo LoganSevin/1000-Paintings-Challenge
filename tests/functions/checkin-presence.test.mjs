@@ -373,3 +373,67 @@ test("deploy gate: previews always build, production needs [deploy]", () => {
   );
   assert.equal(decide({}, msg("x")).build, true, "no CONTEXT (local) builds");
 });
+
+
+const postUA = (url, body, ua) =>
+  new Request(url, {
+    method: "POST",
+    headers: { "content-type": "application/json", "user-agent": ua },
+    body: JSON.stringify(body),
+  });
+
+test("server people names unnamed bots and keeps a given bot name", async () => {
+  let res = await serverPeople(
+    postUA(
+      "http://x/api/server-people",
+      { sid: "session-bot1", name: "  ", tab: "gallery" },
+      "Mozilla/5.0 HeadlessChrome/131.0.0.0 Safari/537.36"
+    )
+  );
+  let d = await res.json();
+  const unnamed = d.people.find((p) => p.sid === "session-bot1");
+  assert.equal(unnamed.name, "Grok Bot-bot1");
+  assert.equal(unnamed.bot, true);
+
+  res = await serverPeople(
+    postUA(
+      "http://x/api/server-people",
+      { sid: "session-clan", name: "Clancy", tab: "gallery", bot: true },
+      "HeadlessChrome/131.0.0.0"
+    )
+  );
+  d = await res.json();
+  const named = d.people.find((p) => p.sid === "session-clan");
+  assert.equal(named.name, "Clancy");
+  assert.equal(named.bot, true);
+});
+
+test("presence heartbeat returns visitor names and bot marks", async () => {
+  const named = await (
+    await presence(
+      postUA(
+        "http://x/api/presence",
+        { sid: "session-clan2", tab: "gallery", name: "Clancy", bot: true },
+        "HeadlessChrome/131.0.0.0"
+      )
+    )
+  ).json();
+  assert.equal(named.ok, true);
+  assert.ok(named.counts.gallery >= 1);
+  const clancy = (named.names.gallery || []).find((n) => n.name === "Clancy");
+  assert.ok(clancy);
+  assert.equal(clancy.bot, true);
+
+  const unnamed = await (
+    await presence(
+      postUA(
+        "http://x/api/presence",
+        { sid: "session-bot2", tab: "spellforge" },
+        "Mozilla/5.0 HeadlessChrome/131.0.0.0"
+      )
+    )
+  ).json();
+  const grok = (unnamed.names.spellforge || []).find((n) => n.name === "Grok Bot-bot2");
+  assert.ok(grok);
+  assert.equal(grok.bot, true);
+});
