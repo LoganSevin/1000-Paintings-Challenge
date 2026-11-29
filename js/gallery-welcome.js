@@ -272,6 +272,10 @@
   }
 
   function storedName() {
+    if (window.L7inVisitor && typeof window.L7inVisitor.getName === "function") {
+      var fromVisitor = String(window.L7inVisitor.getName() || "").replace(/\s+/g, " ").trim();
+      if (fromVisitor) return fromVisitor;
+    }
     try {
       return String(localStorage.getItem(NAME_KEY) || "").replace(/\s+/g, " ").trim();
     } catch (e) {
@@ -280,7 +284,14 @@
   }
 
   function isPlaceholder(name) {
-    return !name || /^guest(-\d+)?$/i.test(name);
+    if (window.L7inVisitor && typeof window.L7inVisitor.isPlaceholder === "function") {
+      return window.L7inVisitor.isPlaceholder(name);
+    }
+    return !name || /^guest(-\w+)?$/i.test(name);
+  }
+
+  function visitorIsBot() {
+    return !!(window.L7inVisitor && window.L7inVisitor.isBot && window.L7inVisitor.isBot());
   }
 
   function nameAskOpen() {
@@ -289,6 +300,7 @@
   }
 
   function needsName() {
+    if (visitorIsBot()) return false;
     if (!isPlaceholder(storedName())) return false;
     try {
       if (sessionStorage.getItem(NAME_SKIP) === "1") return false;
@@ -367,6 +379,7 @@
   }
 
   function showWelcome() {
+    if (visitorIsBot()) return;
     if (nameAskOpen()) return;
     if (!isGalleryHome()) return;
     try {
