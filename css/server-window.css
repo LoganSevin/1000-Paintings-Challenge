@@ -381,6 +381,19 @@ img.server-person-still {
   cursor: context-menu;
 }
 
+.server-person-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.server-person-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
 .server-person-rename {
   width: 100%;
   border: 1px solid rgba(244, 236, 216, 0.8);
